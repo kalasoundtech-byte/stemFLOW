@@ -1,1 +1,60 @@
+<!doctype html><html lang="id"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Stem Studio</title>
+<meta name="claude:search" content="Prototipe mixer dan mastering untuk enam stem audio: vocal, drum, keys, guitar, bass, others. Muat file stem, atur preset atau manual, lalu ekspor WAV.">
+<style>
+:root{box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0);--bg:#e9eef0;--card:#fff;--ink:#172428;--ac:#08706b;color-scheme:light}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#10191c;--card:#1b282c;--ink:#e6f0f1;--ac:#4fd0c4;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#10191c;--card:#1b282c;--ink:#e6f0f1;--ac:#4fd0c4;color-scheme:dark}
+body{margin:0;padding:16px;background:var(--bg);color:var(--ink);font:15px system-ui,sans-serif;max-width:560px;margin-inline:auto}
+h1{font-size:24px;margin:0 0 4px}h2{font-size:17px;margin:20px 0 8px}
+section.s{background:var(--card);border-radius:10px;padding:10px 12px;margin:8px 0}
+.r{display:flex;gap:8px;align-items:center;margin:4px 0;flex-wrap:wrap}
+label.sl{display:grid;grid-template-columns:70px 1fr 40px;gap:8px;align-items:center}
+input[type=range]{width:100%;accent-color:var(--ac)}input[type=file]{max-width:100%;font-size:12px}
+button,select{font:inherit;padding:8px 12px;border-radius:8px;border:1px solid var(--ac);background:var(--card);color:var(--ink)}
+button.on{background:var(--ac);color:var(--card)}b{margin-right:auto}
+</style></head><body>
+<h1>Stem Studio</h1><p>Muat file stem yang sudah terpisah, atau langsung coba suara demo.</p>
+<div class="r"><button id="play">Putar</button><button id="exp">Simpan WAV</button><span id="msg"></span></div>
+<h2>Split lagu</h2><input type="file" id="song" accept="audio/*" aria-label="Pilih lagu"><p id="info">Pilih lagu untuk dipisah jadi 6 stem.</p><h2>Mixing</h2><select id="mp" aria-label="Preset mixing"></select><div id="st"></div>
+<h2>Mastering</h2><select id="ms" aria-label="Preset mastering"></select><section class="s" id="m"></section>
+<script>
+const N=['Vocal','Drum','Keys','Guitar','Bass','Others'];
+// volume dB per stem: V,D,K,G,B,O
+const MIX={'Seimbang':[0,0,0,0,0,0],'Vocal depan':[3,-2,-4,-4,-2,-5],'Worship':[2,-3,2,-2,-1,0],'Band live':[1,2,-2,1,1,-3],'Akustik':[2,-6,0,3,-3,-4],'Bass dan drum kuat':[0,3,-2,-2,4,-3],'Karaoke':[-60,0,0,0,0,0]};
+// low, mid, high (dB), threshold, ratio, output (dB)
+const MAS={'Tanpa efek':[0,0,0,0,1,0],'Streaming':[1,0,1.5,-18,2.5,3],'Keras':[2,0,2,-24,4,6],'Hangat':[3,-1,-2,-18,2,2],'Cerah':[-1,0,4,-18,2,2],'Live sound':[1,-2,1,-20,3,3]};
+const ML=[['Low',-12,12],['Mid',-12,12],['High',-12,12],['Threshold',-40,0],['Ratio',1,10],['Output',-12,12]];
+const S=N.map(()=>({v:0,p:0,mute:false,solo:false,buf:null}));let M=[...MAS['Tanpa efek']],ac,live,srcs=[];
+const $=i=>document.getElementById(i),db=x=>x<=-60?0:10**(x/20);
+function slider(box,name,min,max,val,fn){const l=document.createElement('label');l.className='sl';l.innerHTML=`<span>${name}</span><input type="range" min="${min}" max="${max}" step="0.5"><output></output>`;const i=l.children[1],o=l.children[2];i.value=val;o.value=val;i.oninput=()=>{o.value=i.value;fn(+i.value);apply()};box.append(l);return v=>{i.value=v;o.value=v}}
+const sv=[],mv=[];
+N.forEach((n,k)=>{const s=S[k],d=document.createElement('section');d.className='s';d.innerHTML=`<div class="r"><b>${n}</b><button aria-pressed="false">Mute</button><button aria-pressed="false">Solo</button></div><input type="file" accept="audio/*" aria-label="File ${n}">`;
+const[mu,so]=d.querySelectorAll('button');[[mu,'mute'],[so,'solo']].forEach(([b,key])=>b.onclick=()=>{s[key]=!s[key];b.className=s[key]?'on':'';b.ariaPressed=s[key];apply()});
+sv[k]=slider(d,'Volume',-60,12,0,v=>s.v=v);slider(d,'Pan L/R',-10,10,0,v=>s.p=v/10);
+d.querySelector('input[type=file]').onchange=async e=>{const f=e.target.files[0];if(!f)return;init();try{s.buf=await ac.decodeAudioData(await f.arrayBuffer());stop();$('msg').textContent=n+' dimuat'}catch{$('msg').textContent='File '+n+' tidak bisa dibaca'}};$('st').append(d)});
+ML.forEach(([n,a,b],i)=>mv[i]=slider($('m'),n,a,b,M[i],v=>M[i]=v));
+for(const[id,o]of[['mp',MIX],['ms',MAS]])for(const k in o)$(id).add(new Option(k,k));
+$('mp').onchange=e=>{MIX[e.target.value].forEach((v,k)=>{S[k].v=v;sv[k](v)});apply()};
+$('ms').onchange=e=>{M=[...MAS[e.target.value]];M.forEach((v,i)=>mv[i](v));apply()};
+function init(){ac=ac||new AudioContext()}
+function demo(k){const r=ac.sampleRate,b=ac.createBuffer(1,r*4,r),d=b.getChannelData(0);for(let i=0;i<d.length;i++){const t=i/r,q=t%.5,z=Math.sin,w=6.283*t;d[i]=[.15*z(w*440+3*z(w*5)),.5*z(6.283*55*q)*Math.exp(-q*14)+(t%1>.5?.2*(Math.random()-.5)*Math.exp(-q*20):0),.06*(z(w*261.5)+z(w*329.5)+z(w*392)),.12*((t*196)%1-.5)*Math.exp(-(t%.25)*9),.3*z(w*(t<2?65.5:49)),.015*(Math.random()-.5)][k]}return b}
+function graph(c){const inp=c.createGain(),f=['lowshelf','peaking','highshelf'].map((t,i)=>{const x=c.createBiquadFilter();x.type=t;x.frequency.value=[120,1000,6000][i];return x}),comp=c.createDynamicsCompressor(),out=c.createGain(),lim=c.createDynamicsCompressor();lim.threshold.value=-2;lim.ratio.value=20;lim.knee.value=0;lim.attack.value=.002;
+[inp,...f,comp,out,lim,c.destination].reduce((a,b)=>(a.connect(b),b));
+const tr=S.map(()=>{const g=c.createGain(),p=c.createStereoPanner();g.connect(p).connect(inp);return{g,p}});return{tr,f,comp,out}}
+function apply(g=live){if(!g)return;const any=S.some(s=>s.solo);S.forEach((s,k)=>{g.tr[k].g.gain.value=s.mute||(any&&!s.solo)?0:db(s.v);g.tr[k].p.pan.value=s.p});g.f.forEach((x,i)=>x.gain.value=M[i]);g.comp.threshold.value=M[3];g.comp.ratio.value=M[4];g.out.gain.value=10**(M[5]/20)}
+function bufs(){const user=S.some(s=>s.buf);return S.map((s,k)=>user?s.buf:demo(k))}
+function start(c,g,loop){return bufs().map((b,k)=>{if(!b)return;const n=c.createBufferSource();n.buffer=b;n.loop=loop;n.connect(g.tr[k].g);n.start();return n}).filter(Boolean)}
+function stop(){srcs.forEach(n=>n.stop());srcs=[];$('play').textContent='Putar'}
+$('play').onclick=()=>{if(srcs.length)return stop();init();ac.resume();live=live||graph(ac);apply();srcs=start(ac,live,!S.some(s=>s.buf));$('play').textContent='Berhenti'};
+function wav(b){const n=b.length,v=new DataView(new ArrayBuffer(44+n*4)),w=(o,s)=>[...s].forEach((c,i)=>v.setUint8(o+i,c.charCodeAt(0))),u=(o,x)=>v.setUint32(o,x,true),h=(o,x)=>v.setUint16(o,x,true);w(0,'RIFF');u(4,36+n*4);w(8,'WAVEfmt ');u(16,16);h(20,1);h(22,2);u(24,b.sampleRate);u(28,b.sampleRate*4);h(32,4);h(34,16);w(36,'data');u(40,n*4);for(let c=0;c<2;c++){const d=b.getChannelData(c);for(let i=0;i<n;i++)v.setInt16(44+i*4+c*2,Math.max(-1,Math.min(1,d[i]))*32767,true)}return new Blob([v],{type:'audio/wav'})}
+let dl=null;$('exp').hidden=true;if(window.Android){$('exp').hidden=false;dl={save:({data})=>new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>Android.save(r.result.split(',')[1])?ok():no();r.readAsDataURL(data)})}}
+$('exp').onclick=async()=>{init();$('msg').textContent='Memproses…';try{const len=Math.max(...bufs().map(b=>b?b.length/b.sampleRate:0)),c=new OfflineAudioContext(2,Math.ceil(len*ac.sampleRate),ac.sampleRate),g=graph(c);apply(g);start(c,g,false);await dl.save({filename:'master.wav',data:wav(await c.startRendering())});$('msg').textContent='Tersimpan'}catch{$('msg').textContent='Belum tersimpan, coba lagi'}};
 
+$('song').onchange=async e=>{const f=e.target.files[0];if(!f||!window.Android)return;stop();init();$('song').disabled=true;$('info').textContent='Menyiapkan audio…';
+try{const a=await new OfflineAudioContext(2,1,44100).decodeAudioData(await f.arrayBuffer()),c=new OfflineAudioContext(2,a.length,44100),n=c.createBufferSource();n.buffer=a;n.connect(c.destination);n.start();
+const r=new FileReader();r.onload=()=>Android.split(r.result.split(',')[1]);r.readAsDataURL(wav(await c.startRendering()))}catch{fail('File tidak bisa dibaca')}};
+function fail(t){$('info').textContent=t;$('song').disabled=false}
+async function done(){init();try{const map=[3,0,5,4,1,2];for(let k=0;k<6;k++)S[k].buf=await ac.decodeAudioData(await(await fetch('/stem/'+map[k])).arrayBuffer());fail('Split selesai, silakan putar dan mixing.')}catch{fail('Hasil split gagal dimuat')}}
+</script></body></html>
